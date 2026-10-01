@@ -11,10 +11,12 @@ import numpy as np
 from numpy.random import default_rng
 from qsimpy import Broker, QTask, TaskStatus, IBMQNode, Dataset, Log
 import simpy
+import csv
+import os
 
 
 class QSimPyEnv(gym.Env):
-    MAX_ROUNDS = 999  # maximum number of rounds in the QTask dataset
+    MAX_ROUNDS = 1000  # maximum number of rounds in the QTask dataset
 
     """
     Gym environment for QSimPy.
@@ -41,9 +43,12 @@ class QSimPyEnv(gym.Env):
 
     def __init__(
         self,
-        config=None,
         dataset=None,
-        mode="simulate"
+        config=None,
+        arrival_range=None,
+        sim_name=None,
+        mode="simulate",
+        
     ):
         """
         Initialize the QSimPyEnv class.
@@ -58,15 +63,17 @@ class QSimPyEnv(gym.Env):
             raise ValueError("Dataset is not specified")
         
         self.dataset_path = dataset
-
+        self.arrival_range = arrival_range
+        self.sim_name=sim_name
         # OBSERVATION SPACE
         # Each observation is a dict of qtask_attributes and qnode_attributes
         # QTask attrributes = [arrivaltime, qt_qubits, cl]
         # QNode attributes = [qn_qubits, d1cps, next_available_time]
         self.n_qtasks = 25
-        self.n_qnodes = 5  # number of qnodes
+        self.n_qnodes = 6  # number of qnodes
         self.qtasks = []
         self.qnodes = []
+        self.events = []
         self.serviced_qtasks = []
         self.mode = mode
         self.obs_dim = 4 + self.n_qnodes * 3
@@ -80,7 +87,7 @@ class QSimPyEnv(gym.Env):
         max_qubits = 500  # Max number of qubits
         max_layers = 1000000  # Max number of layers in a circuit
         max_clops = 10000  # Max computational load
-        max_rescheduling_count = 1000  # Max number of rescheduling
+        max_rescheduling_count = 6  # Max number of rescheduling
 
         # Assuming the observation consists of [arrival_time, qubit_number, circuit_layers] for tasks
         # and [qubit_number, clops, next_available_time] for each node
@@ -113,19 +120,43 @@ class QSimPyEnv(gym.Env):
         self.setup_quantum_resources()
 
         # Round
-        self.round = 1
+        self.round = 0
         self.round_robin_index = 0
         self.results = [] 
         
-        # Set rescheduling time, default = 0.01s
-        self.rescheduling_time = 0.01
+        # Set rescheduling penalty
+        self.rescheduling_time = 6
 
+        # Setting up MicroLogging
+        self.output_dir = "./results/microLog/"
+        os.makedirs(self.output_dir, exist_ok=True)
+        self.csv_file = os.path.join(self.output_dir, f"{sim_name}{str(id(self.qsp_env))[-3:]}.csv")
+        self.reward_csv = os.path.join(self.output_dir, f"rewards_{sim_name}{str(id(self.qsp_env))[-3:]}.csv")
+        with open(self.csv_file, "w", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(["Tid",
+                            "Round",
+                            "Nid",
+                            "NQB",
+                            "Qbits",
+                            "ECL",
+                            "d1cps",
+                            "i_arr_T",
+                            "arr_T",
+                            "Wt_T",
+                            "St_T",
+                            "Exe_T",
+                            "Fin_T",
+                            "Sys_T",
+                            "Reward",
+                            "Rescheduled",
+                            "Success"])
+        
         # Check if evaluation is set
         if config is None:
             config = {}
         self.evaluation = config.get("evaluation", False)
         self.policy = config.get("policy", "UnknownPolicy")
-        
 
     def __getstate__(self):
         """
@@ -161,7 +192,7 @@ class QSimPyEnv(gym.Env):
         self.rng = default_rng(seed=self.seed)
         self.qsp_env = simpy.Environment()
         self.setup_quantum_resources()
-    
+
     def _get_obs(self):
         """
         Get the current observation of the environment.
@@ -182,7 +213,7 @@ class QSimPyEnv(gym.Env):
                 ],
                 dtype=np.float32,
             )
-
+        
         # Get the current observation of quantum nodes
         self.qnode_obs = []
         for qnode in self.qnodes:
@@ -201,12 +232,14 @@ class QSimPyEnv(gym.Env):
         self.current_obs = np.concatenate(
             (self.qtask_obs, qnode_obs_flat), dtype=np.float32
         )
+        
         return self.current_obs
 
     def setup_quantum_resources(self):
         # Create a list of 10 IBM QNodes
         qnode_ids = range(self.n_qnodes)
         qnode_names = [
+            "sherbrooke",
             "washington",
             "kolkata",
             "hanoi",
@@ -237,15 +270,16 @@ class QSimPyEnv(gym.Env):
         
         # Option 1: Random arrival time of qtasks (original implementation)
         n_qtasks = len(qtasks)  # number of qtasks
+        
+        arrival_range=self.arrival_range
         qtask_arrival = self.rng.uniform(
-            low=0.1 + self.round * 60, high=59.9 + self.round * 60, size=n_qtasks
-        )
-        # Set the arrival time of the first qtask to 0
-        qtask_arrival.sort()
+            low=((self.round -1) * arrival_range) + 0.1 , high=(self.round * arrival_range)- 0.1, size=n_qtasks)
+        
         
         # Option 2: Get arrival time from the datasets
         # qtask_arrival = [qtask["arrival_time"] for qtask in qtasks.values()]
 
+        qtask_arrival.sort()
 
         # Extract only the values (dictionaries) from qtasks
         qtask_values = list(qtasks.values())
@@ -258,14 +292,17 @@ class QSimPyEnv(gym.Env):
             )
             for tid, arrival_time, qdata in zip(qtask_ids, qtask_arrival, qtask_values)
         ]
+        
+        # # Set the arrival time of the first qtask to 0
+        # self.qtasks = sorted(self.qtasks, key=lambda q: q.init_arrival_time)
 
         # Set current qtask to the first qtask in the list
         if len(self.qtasks) > 0:
             self.current_qtask = self.qtasks.pop(0)
         self.prev_qtask = None
-        self.round += 1
 
     def submit_task_to_qnode(self, qtask, qnode_id=None):
+        
         if qnode_id is None:
             qnode_id = self.round_robin_index % self.n_qnodes
             self.round_robin_index += 1
@@ -275,11 +312,17 @@ class QSimPyEnv(gym.Env):
             qtask, self.qnodes[qnode_id]
         )
 
+        
+        # IMPORTANT : IT FIXES THE TIME AND ORDER AFTER ERROR HAPPEND
         if qtask.status == TaskStatus.ERROR:
             # Handle infeasible scheduling
             qtask.status = TaskStatus.QUEUED
             qtask.QNode = None
             qtask.rescheduling_count += 1
+            
+            if qtask.rescheduling_count >= 10:
+                return -0.1, qtask.rescheduling_count
+            
             qtask.arrival_time = self.qsp_env.now + self.rescheduling_time
             
             index = 0
@@ -290,8 +333,17 @@ class QSimPyEnv(gym.Env):
                 index += 1
             self.qtasks.insert(index, qtask)
             
-            self.qsp_env.run(until=self.qsp_env.now + self.rescheduling_time)
+            try:
+                self.qsp_env.run(until=self.qsp_env.now + self.rescheduling_time)
+            except Exception as e:
+                print(f"SimPy stalled inside sumbit_task_to_qnode() trying to increase rescheduling_time_penalty at time={self.qsp_env.now}: {e}")
+                terminated = True
+            
             return -0.1, qtask.rescheduling_count
+        
+        # if qtask.rescheduling_count > 6 :
+        #     # Drop it or count as failed
+        #     return -0.1, qtask.rescheduling_count
         
         # If valid, schedule the task
         qtask_execution = self.broker.submit_qtask_to_qnode(
@@ -299,25 +351,18 @@ class QSimPyEnv(gym.Env):
         )
         self.qsp_env.process(qtask_execution)
         
-        # --- START OF FIX ---
+        
         # Calculate all timing info BEFORE running the simulation
-        
-        # The task will start after the current time + its waiting time.
-        start_time = self.qsp_env.now + waiting_time
-        
-        # We can store this on the object now for logging purposes.
-        qtask.start_time = start_time
-        
-        # Calculate the exact time the simulation needs to run until.
+        start_time = qtask.arrival_time + waiting_time
+        qtask.start_running_time = start_time
         completion_time = start_time + execution_time
         
-        # Calculate the delay from the task's very first arrival.
-        delay_time = start_time - qtask.init_arrival_time
+        # This is the total time from the task's very first arrival to its completion.
+        # We assume qtask.init_arrival_time was set when the QTask was created.
+        total_time_in_system = completion_time - qtask.init_arrival_time
+        # (Optional) The delay_time is this, if needed for other logging:
+        # delay_time = start_time - qtask.init_arrival_time
         
-        # --- END OF FIX ---
-
-        # NOW, run the simulation until this specific task is done
-        self.qsp_env.run(until=completion_time)
         
         self.results.append({
             'qtask_id': qtask.id,
@@ -329,8 +374,6 @@ class QSimPyEnv(gym.Env):
         
         self.serviced_qtasks.append(qtask)
         
-        # The reward is based on the total time spent by the task in the system
-        total_time_in_system = delay_time + waiting_time + execution_time
 
         return total_time_in_system, qtask.rescheduling_count
 
@@ -338,20 +381,35 @@ class QSimPyEnv(gym.Env):
         super().reset(seed=seed)
         if seed is not None:
             self.seed = seed
-        
         # Re-initialize the entire simulation environment
-        self.qsp_env = simpy.Environment()
-        self.rng = default_rng(seed=self.seed)
-        self.setup_quantum_resources()
-        self.results = []
-        self.round = 1
+        self.round+=1
+        # self.qsp_env = simpy.Environment()
+        # self.rng = default_rng(seed=self.seed)
+        # self.setup_quantum_resources()
+        # self.results = []
         self.serviced_qtasks = [] 
         
         self.generate_qtasks()
+
+        
+        # Advance simulation time to the first task's arrival time
+        if self.current_qtask is not None and self.qsp_env.now < self.current_qtask.arrival_time:
+            try:
+                self.qsp_env.run(until=self.current_qtask.arrival_time)
+            except Exception as e:
+                print(f"[ENV.reset()]SimPy stalled advancing to first task arrival: {e}")
+        
+        
+        # if self.current_qtask is not None and self.qsp_env.now > self.current_qtask.arrival_time:
+        #     try:
+        #         self.qsp_env.run(until=self.current_qtask.arrival_time)
+        #     except Exception as e:
+        #         print(f"Simpy stalled backing up to next task arrival: {e}")
+        
         self.current_obs = self._get_obs().astype(np.float32)
         info = {}
         return self.current_obs, info
-    
+
     def collect_results(self):
         Log.print_simulation_results(self.qnodes)
         """Collect and summarize results from the QTask executions."""
@@ -378,21 +436,107 @@ class QSimPyEnv(gym.Env):
         return summary
 
     def step(self, action):
+        
+        if self.round == 200:
+            # winsound.Beep(1000, 200)
+            pass
+        
+        scheduled_qtask = self.current_qtask
+        
         # Submit the current qtask to the selected qnode and run the simulation
         # The returned `time_reward` is the total time the task spent in the system
-        time_reward, _ = self.submit_task_to_qnode(
+        total_time_in_system, _ = self.submit_task_to_qnode(
             self.current_qtask, action
         )
+        
+        # we are no longer waiting for the actual SimPy event to complete right now.
+        # (submit_task_to_qnode calculates start_time = arrival + waiting)
+        predicted_finish_time = scheduled_qtask.start_running_time + scheduled_qtask.execution_time
+        scheduled_qtask.finish_time = predicted_finish_time
 
-        # A reward of -0.1 indicates a penalty for an invalid action
-        if time_reward == -0.1:
-            reward = -0.1
+        execution_time = scheduled_qtask.execution_time
+        node_qubits = scheduled_qtask.qnode.qubit_number
+        task_qubits = scheduled_qtask.qubit_number
+        print(f"tid= {scheduled_qtask.id} predicted finish time = {predicted_finish_time}")
+
+        # Instead of running to completion, we check if there are more tasks pending.
+        if len(self.qtasks) > 0:
+            # Peek at the next task's arrival time
+            next_arrival = self.qtasks[0].arrival_time
+            
+            # Run simulation ONLY until the next task arrives. 
+            # This allows background tasks (on QNodes) to progress in parallel
+            # but pauses exactly when the Agent needs to make the next decision.
+            if next_arrival > self.qsp_env.now and next_arrival<=predicted_finish_time:
+                try:
+                    self.qsp_env.run(until=next_arrival)
+                except Exception as e:
+                    print(f"inside env.step() SimPy stalled advancing to next arrival: {e}")
+                    terminated = True
         else:
-            # The objective is to MINIMIZE completion time, so the reward should be inverse
-            # Add a small epsilon to avoid division by zero
-            reward = 1.0 / (time_reward + 1e-6)
+            # If no tasks are left, WE CAN run to completion (or just a bit longer)
+            # to ensure the final tasks finish processing.
+            try:
+                self.qsp_env.run()
 
-        scheduled_qtask = self.current_qtask
+            except Exception as e:
+                print(f"inside env.step() SimPy stalled finishing remaining tasks: {e}")
+
+        
+        # A reward of -0.1 indicates a penalty for an invalid action
+        if total_time_in_system == -0.1:
+            reward = -3.0 # Penalty for selecting small nodes.
+        else:
+            print(f"execution time exploiting in reward :: {execution_time}")
+            # The objective is to MINIMIZE Turnaround time, so the reward should be inverse
+            # Add a small epsilon to avoid division by zero
+            efficiency_reward = execution_time / (total_time_in_system + 1e-6)
+            
+            fit_reward = 0
+            if task_qubits <= 7:
+                if node_qubits == 7:
+                    fit_reward = 2.0  # Perfect Fit: Bonus
+                elif node_qubits == 27:
+                    fit_reward = -2.5 # Wastage: Penalty (using medium for small)
+                elif node_qubits == 127:
+                    fit_reward = -4.5 # Small tasks on big nodes fully forbidden
+                
+            elif 7 < task_qubits <= 27:
+                if node_qubits == 27:
+                    fit_reward = 2.0  # Perfect Fit
+                elif node_qubits == 127:
+                    fit_reward = -4.5 # Wastage: Penalty
+                # (task_qubits > node_qubits is already handled by the -10 penalty above)
+                
+            elif task_qubits > 27:
+                # Can only run on 127-qubit node
+                if node_qubits == 127:
+                    fit_reward = 2.0
+            
+            reward = (1.5 * efficiency_reward) + fit_reward
+
+        # Micro Logging
+        system_time = scheduled_qtask.finish_time - scheduled_qtask.init_arrival_time
+        waiting_time= system_time - scheduled_qtask.execution_time
+        with open(self.csv_file, "a", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow([scheduled_qtask.id,
+                    int(scheduled_qtask.id)//100,
+                    scheduled_qtask.qnode.id,
+                    scheduled_qtask.qnode.qubit_number,
+                    scheduled_qtask.qubit_number,
+                    scheduled_qtask.get_circuit_layers()*scheduled_qtask.shots,
+                    int(scheduled_qtask.qnode.d1cps),
+                    round(scheduled_qtask.init_arrival_time,2),
+                    round(scheduled_qtask.arrival_time,2),
+                    max(0,round(waiting_time,2)),
+                    round(scheduled_qtask.start_running_time,2),
+                    round(execution_time,2),
+                    round(scheduled_qtask.finish_time,2),
+                    round(system_time,2),
+                    round(reward,2),
+                    scheduled_qtask.rescheduling_count,
+                    total_time_in_system!= -0.1 ])
 
         # Get the next observation
         if len(self.qtasks) > 0:
@@ -404,15 +548,31 @@ class QSimPyEnv(gym.Env):
         else:
             self.current_qtask = None
             terminated = True
+        
+        if self.round > self.MAX_ROUNDS or len(self.serviced_qtasks) >= self.n_qtasks:
+            terminated = True
 
         self.current_obs = self._get_obs()
-        info = {"scheduled_qtask_id": scheduled_qtask.id}
+        
+        info = {"scheduled_qtask_id": scheduled_qtask.id,
+                "round_number":self.round,
+                "qtask_time": total_time_in_system,
+                }
+        
+        # print(f"\033[31m {info} \033[0m")
+        # print(f"[Round {self.round}] QTasks left: {len(self.qtasks)}")
+        
         return self.current_obs, reward, terminated, False, info
 
     def close(self):
         # If the evaluation is set, run the environment and export the results
         if self.evaluation:
             Log.log = True
+            try:
+                self.qsp_env.run()
+            except Exception as e:
+                print(f"SimPy stalled inside close() at time={self.qsp_env.now}: {e}")
+                terminated = True
             self.qsp_env.run()
             Log.print_simulation_results(self.qnodes)
             self.collect_results()

@@ -1,0 +1,39 @@
+✅what are episodes
+
+adding more heuristics algo()
+    |
+    |_add more Metrics
+    |_increase the utilization
+    |_✅find out why some algorithms take more time
+    |_✅find the time unit of simulator(grep time now ) = time unit in simulator is user defiend
+    |_
+
+
+comparing h and rl output based on completeion time and other meaninful indexes
+    |
+    |_Compare the second half of heuristics methods with the second half of RL
+    |_✅add time counter to RL model so it can count the real time of 
+    |_✅Put the (corrected) heuristics output alongside the RL output for comparison
+
+
+improve qsimpy rl algorithm and add new Machine learning algorithms
+
+does utilization contains the time of calculating the dispatch??
+so complicated algorithms can take more time and decrease the system utilization.
+
+
+
+✅more informative figures
+✅shuffle qtasks more or get the mean time of multiple executions
+✅new indexes like waiting time, utilization
+✅trying different reward system and present different outcomes
+find and clarify the objectives
+
+
+✅add the rescheduling penalty to the waiting time
+random random mean time of multiple executions
+energy efficiency
+new scheduling algorithm (shortest job first)
+
+
+❌

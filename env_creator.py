@@ -7,11 +7,14 @@ import numpy as np
 def qsimpy_env_creator(env_config):
     dataset = env_config.pop("dataset", None)
     config = env_config.pop("config", None)
+    arrival_range = env_config.pop("arrival_range",None)
+    sim_name = env_config.pop("sim_name",None)
+    
     config = config if config is not None else {}
     if dataset is None:
         raise ValueError("Dataset is not specified")
     
-    env = QSimPyEnv(dataset=dataset, config=config)
+    env = QSimPyEnv(dataset=dataset, config=config, arrival_range=arrival_range,sim_name=sim_name)
     env = SerializableEnvWrapper(env)
     
     obs_filter = env_config.pop("obs_filter", None)
