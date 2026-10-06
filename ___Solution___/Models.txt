@@ -1,0 +1,19 @@
+1- value-based (beyond plain DQN)
+    doubling/ Dueling/ Rainbow DQN
+2- Policy Gradient methods
+    reinforce(baseline)
+    actor-critic
+3- State of the art
+    PPO(Proximal Plicy Optimization)
+    SAC( Soft Actor-Critic)
+4- ** Combinatorial / structured RL (very relevant)
+    Pointer Networks + RL
+    Graph Neural Network(GNN)+RL
+    Attention-based RL (transformer Policy)
+5- Multi-Agent RL (very relevant)
+    MADDPG/QMIX/VDN
+6- Bandit_based Approaches
+7- Hierarchical RL (Advanced)
+    Reduces Action Explosion
+8- Offline/Batch RL
+    CQL/BCQ

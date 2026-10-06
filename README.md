@@ -1,4 +1,4 @@
-# QSimPy ![Project Status](https://img.shields.io/badge/Project-Beta%20Release-yellow) 
+# QSimPyPlus ![Project Status](https://img.shields.io/badge/Project-Beta%20Release-yellow) 
 ### A Discrete-Event Simulation Framework for Quantum Cloud Computing
 
 QSimPy is a Python-based discrete-event simulation framework designed to address the challenges of designing and evaluating resource management techniques in quantum cloud computing environments. As quantum computing transitions to cloud-based services, the effective management and optimization of quantum resources become critical. QSimPy is developed to enable the design, evaluation, and optimization of resource management strategies specifically tailored for the quantum cloud.
@@ -16,12 +16,13 @@ QSimPy is a Python-based discrete-event simulation framework designed to address
 ### Installation
 To get started with QSimPy, you can just clone this repository and follow the installation instructions below. 
 
-1. Clone the repository: `git clone https://github.com/QuantumAICloud/qsimpy.git`
+1. Clone the repository: `git clone https://github.com/mopoa/QSimPyPlus.git`
 2. Change to the project directory: `cd qsimpy`
 3. Install the required dependencies: `pip install -r requirements.txt`
+4. Consider the python versian 3.10
 
 ### Example of usage
-Explore our examples to see how QSimPy can be utilized to model different scenarios and optimize resource allocation in a simulated quantum cloud environment.
+Explore our examples to see how QSimPyPlus can be utilized to model different scenarios and optimize resource allocation in a simulated quantum cloud environment.
 #### Manual modeling and simulation
 QSimPy can be used as a standalone package for creating and testing quantum cloud scenarios by importing the following code:
 ```

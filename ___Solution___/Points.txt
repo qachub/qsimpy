@@ -1,0 +1,3 @@
+ECL changes on different nodes
+num_cpu must be 1 more than env_runners
+Liner on old qsimpy shows task executions interferring on a single node

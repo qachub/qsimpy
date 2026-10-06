@@ -1,0 +1,11 @@
+Total Execution Time
+Each Node Execution Time
+Each Node Idle Time
+Each Node Utilization
+Total Waiting Time
+Each Node Waiting Time
+Rescheduling count(Miss Rate)
+Service Count(Hit Rate)
+Bad Allocation count( small tasks to big nodes )
+Sum of Init_Arrival_Time
+

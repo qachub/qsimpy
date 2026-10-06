@@ -57,7 +57,7 @@ class Dataset:
             }
 
             # Index by algorithm and original_width
-            key = (row["subset"], row["algorithm"], int(row["original_width"]))
+            key = (row["subset"], index)
             self.data[key] = formatted_data
             
     # Load data from csv file using pandas
@@ -111,9 +111,12 @@ class Dataset:
             self.data[key] = formatted_data
 
     def get_subset_data(self, subset_id):
-        # Filter data by subset_id
         self.load_data_pd(self.filename)
-        return {key: value for key, value in self.data.items() if key[0] == subset_id}
+        return {
+            key: value
+            for key, value in self.data.items()
+            if key[0] == subset_id
+        }
     
     def get_test_subset_data(self, subset_id):
         # Filter data by subset_id
